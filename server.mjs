@@ -149,7 +149,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   console.log(`SoundCore: http://localhost:${port}`);
   console.log(
     createMailer().enabled
-      ? "Почта: SMTP подключён."
-      : "Почта: SMTP не настроен, письма выводятся в этот терминал (см. .env.example).",
+      ? "Почта: отправка подключена."
+      : "Почта: не настроена, письма выводятся в этот терминал (см. .env.example).",
   );
 }
