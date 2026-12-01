@@ -1,4 +1,8 @@
-// Отправка писем через SMTP (Nodemailer). Настройки берутся из переменных окружения / файла .env.
+// Отправка писем. Три режима (выбирается по переменным окружения / файлу .env):
+//  1) MAIL_WEBHOOK_URL + MAIL_WEBHOOK_SECRET: письма уходят по HTTPS через Google Apps Script
+//     (нужно на бесплатном Render, где SMTP-порты закрыты; см. mail/apps-script.gs);
+//  2) SMTP_USER + SMTP_PASS: Nodemailer напрямую через Gmail SMTP (локально и на хостингах без блокировки);
+//  3) ничего не задано: «консольный режим», письма печатаются в терминал сервера.
 import nodemailer from "nodemailer";
 
 const escapeHtml = (s) =>
@@ -10,6 +14,35 @@ const escapeHtml = (s) =>
 // Возвращает { enabled, send({ to, subject, text, html }) }.
 // Без SMTP_USER и SMTP_PASS работает «консольный режим»: письма печатаются в терминал сервера.
 export function createMailer(env = process.env) {
+  const webhook = (env.MAIL_WEBHOOK_URL || "").trim();
+  const secret = (env.MAIL_WEBHOOK_SECRET || "").trim();
+  if (webhook && secret) {
+    return {
+      enabled: true,
+      mode: "webhook",
+      async verify() {},
+      async send({ to, subject, text, html }) {
+        const response = await fetch(webhook, {
+          method: "POST",
+          headers: { "content-type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ secret, to, subject, text, html }),
+          redirect: "follow",
+          signal: AbortSignal.timeout(20000),
+        });
+        let data = null;
+        try {
+          data = await response.json();
+        } catch {
+          // ответ не JSON: скорее всего, Google вернул страницу ошибки доступа
+        }
+        if (!response.ok || !data?.ok) {
+          throw new Error(
+            `почтовый скрипт ответил ошибкой (${response.status}): ${data?.error || "проверьте развёртывание и MAIL_WEBHOOK_SECRET"}`,
+          );
+        }
+      },
+    };
+  }
   const user = (env.SMTP_USER || "").trim();
   // Пароль приложения Google показывается группами «abcd efgh ijkl mnop»: пробелы не нужны.
   const pass = (env.SMTP_PASS || "").replace(/\s+/g, "");
@@ -17,6 +50,7 @@ export function createMailer(env = process.env) {
   if (!user || !pass) {
     return {
       enabled: false,
+      async verify() {},
       async send({ to, subject, text }) {
         console.log(`\n[почта: консольный режим] Кому: ${to}\nТема: ${subject}\n${text}\n`);
       },
@@ -34,7 +68,9 @@ export function createMailer(env = process.env) {
   });
   return {
     enabled: true,
+    mode: "smtp",
     transport,
+    verify: () => transport.verify(),
     async send({ to, subject, text, html }) {
       await transport.sendMail({ from, to, subject, text, html });
     },
