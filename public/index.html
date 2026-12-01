@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f8f5" />
+    <meta
+      name="description"
+      content="SoundCore — найдите свой звук. Каталог беспроводных наушников любимых брендов."
+    />
+    <title>SoundCore — твой мир. Твой звук.</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="announcement">
+      Твой новый звук ближе · Бесплатная доставка от 30 000 ₸
+      <button type="button" data-action="info" data-info="Доставка и оплата">Подробнее ↗</button>
+    </div>
+    <header>
+      <div class="header-inner">
+        <a class="logo" href="index.html" aria-label="SoundCore главная">
+          soundcore
+          <span>®</span>
+        </a>
+        <nav id="navigation">
+          <a href="catalog.html">Каталог</a>
+          <a href="catalog.html?filter=new" data-filter="new">
+            Новинки
+            <i></i>
+          </a>
+          <a href="catalog.html?filter=sale" data-filter="sale">Скидки</a>
+          <a href="index.html#brands">Бренды</a>
+          <a href="about.html">О нас</a>
+        </nav>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="icon"
+            data-action="search"
+            aria-label="Поиск"
+            id="searchBtn"
+          ></button>
+          <a class="icon" href="account.html" aria-label="Личный кабинет" id="accountBtn"></a>
+          <button
+            type="button"
+            class="icon cart-icon"
+            data-action="cart"
+            aria-label="Корзина"
+            id="cartBtn"
+          >
+            <span id="cartCount">0</span>
+          </button>
+          <button type="button" class="icon burger" data-action="burger" aria-label="Открыть меню">
+            ☰
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="hero wrap" id="home">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="dot"></span>
+            НОВОЕ ПОКОЛЕНИЕ ЗВУКА
+          </div>
+          <h1>
+            Твой мир.
+            <br />
+            Твой
+            <em>звук.</em>
+          </h1>
+          <p>
+            Оставь лишний шум позади.
+            <br />
+            Найди наушники, которые звучат по-твоему.
+          </p>
+          <a class="button dark" href="catalog.html">
+            Найти свои наушники
+            <span>↗</span>
+          </a>
+          <div class="hero-note">
+            <span>◉</span>
+            Любимые бренды. Один магазин.
+          </div>
+        </div>
+        <div class="hero-art">
+          <div class="orbit"></div>
+          <span class="floating top">Звук, который чувствуешь.</span>
+          <img src="assets/airpods.png" alt="AirPods Pro в белом зарядном кейсе" />
+          <div class="hero-product">
+            <div>
+              <small>ЗНАКОМЬСЯ С НОВЫМ</small>
+              <strong>AirPods Pro 3</strong>
+            </div>
+            <button
+              type="button"
+              data-action="product"
+              data-id="2"
+              aria-label="Посмотреть AirPods Pro 3"
+            >
+              ↗
+            </button>
+          </div>
+        </div>
+        <div class="hero-pagination">
+          <b>01</b>
+          <span></span>
+          03
+          <button type="button" data-action="hero" aria-label="Следующий баннер">→</button>
+        </div>
+      </section>
+      <section class="benefits wrap">
+        <div>
+          <span>↗</span>
+          <p>
+            <strong>Доставка по Казахстану</strong>
+            <small>Бесплатно от 30 000 ₸</small>
+          </p>
+        </div>
+        <div>
+          <span>◇</span>
+          <p>
+            <strong>Только оригинальный звук</strong>
+            <small>Бренды, которым доверяют</small>
+          </p>
+        </div>
+        <div>
+          <span>↶</span>
+          <p>
+            <strong>Выбирай спокойно</strong>
+            <small>Поможем найти свою пару</small>
+          </p>
+        </div>
+        <div>
+          <span>⌁</span>
+          <p>
+            <strong>На связи с тобой</strong>
+            <small>Ответы на все вопросы</small>
+          </p>
+        </div>
+      </section>
+      <section class="brands wrap" id="brands">
+        <span>ТВОЙ БРЕНД ЗВУЧИТ ЗДЕСЬ</span>
+        <div id="brandLinks"></div>
+      </section>
+      <section class="section wrap" id="popular">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">ВЫБОР СЛУШАТЕЛЕЙ</div>
+            <h2>В центре внимания</h2>
+          </div>
+          <a href="catalog.html">
+            Все наушники
+            <span>↗</span>
+          </a>
+        </div>
+        <div class="products featured" id="featured"></div>
+      </section>
+      <section class="promo wrap">
+        <div>
+          <div class="eyebrow">МЕНЬШЕ ЦЕНА. БОЛЬШЕ МУЗЫКИ.</div>
+          <h2>
+            Хороший звук.
+            <br />
+            Ещё лучше цена.
+          </h2>
+          <p>Твоя следующая любимая пара — со скидкой до 20%.</p>
+          <a href="catalog.html?filter=sale" data-filter="sale" class="button dark">
+            Смотреть предложения ↗
+          </a>
+        </div>
+        <div class="promo-image">
+          <img src="assets/oneplus.png" alt="Чёрные беспроводные наушники OnePlus" />
+          <span>
+            до
+            <b>−20%</b>
+          </span>
+        </div>
+      </section>
+
+      <section class="newsletter wrap">
+        <div>
+          <div class="eyebrow">НЕ ПРОПУСТИ СВОЙ ЗВУК</div>
+          <h2>
+            Хорошие новости.
+            <br />
+            Никакого лишнего шума.
+          </h2>
+          <p>Новинки, подборки и особенные предложения.</p>
+        </div>
+        <form id="subscribe">
+          <label for="subscribeEmail">Твой email</label>
+          <div>
+            <input id="subscribeEmail" type="email" placeholder="you@example.com" required />
+            <button type="submit" aria-label="Подписаться">↗</button>
+          </div>
+          <small>Новинки и предложения — в одном письме.</small>
+        </form>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap footer-main">
+        <div class="footer-brand">
+          <a href="index.html" class="logo">
+            soundcore
+            <span>®</span>
+          </a>
+          <p>
+            Меньше шума.
+            <br />
+            Больше твоей музыки.
+          </p>
+          <div class="socials">
+            <button type="button" data-action="info" data-info="Сообщество SoundCore">ig ↗</button>
+            <button type="button" data-action="info" data-info="Поддержка SoundCore">tg ↗</button>
+          </div>
+        </div>
+        <div>
+          <h3>Выбирай свой звук</h3>
+          <a href="catalog.html" data-filter="all">Все наушники</a>
+          <a href="catalog.html?filter=new" data-filter="new">Новинки</a>
+          <a href="catalog.html?filter=sale" data-filter="sale">Специальные предложения</a>
+          <a href="catalog.html?filter=favorites">Избранное</a>
+        </div>
+        <div>
+          <h3>Покупателям</h3>
+          <button type="button" data-action="info" data-info="Доставка и оплата">
+            Доставка и оплата
+          </button>
+          <button type="button" data-action="info" data-info="Возврат и гарантия">
+            Возврат и гарантия
+          </button>
+          <button type="button" data-action="info" data-info="Частые вопросы">
+            Частые вопросы
+          </button>
+          <a href="account.html">Личный кабинет</a>
+          <a href="cart.html">Корзина</a>
+        </div>
+        <div>
+          <h3>Контакты</h3>
+          <a href="about.html#contact">Связаться с нами ↗</a>
+          <a href="about.html">О магазине</a>
+          <p>Казахстан · Цены в тенге</p>
+          <small>Наушники для твоего ритма жизни</small>
+        </div>
+      </div>
+      <div class="wrap footer-bottom">
+        <span>© 2026 SoundCore</span>
+        <button type="button" data-action="info" data-info="Конфиденциальность">
+          Конфиденциальность
+        </button>
+        <span>Сделано для тех, кто слушает.</span>
+        <a href="index.html">Наверх ↑</a>
+      </div>
+    </footer>
+    <dialog id="modal">
+      <div class="modal-head">
+        <h2 id="modalTitle">Информация</h2>
+        <button type="button" data-action="close" aria-label="Закрыть окно">✕</button>
+      </div>
+      <div id="modalBody"></div>
+    </dialog>
+    <div id="toast" role="status"></div>
+  </body>
+</html>

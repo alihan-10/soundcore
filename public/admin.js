@@ -1,0 +1,368 @@
+"use strict";
+// Любое изменение повторно проверяется сервером. Скрытие ссылки не является защитой.
+let adminProducts = [],
+  adminEditing = null,
+  adminImage = "",
+  adminQuery = "";
+const adminRoot = document.querySelector("#adminContents");
+const adminInput = (label, name, value = "", type = "text", extra = "") => html`
+  <label>
+    ${label}
+    <input type="${type}" name="${name}" value="${esc(value)}" ${extra} />
+  </label>
+`;
+async function adminLoad() {
+  const { user: sessionUser } = await api("/me");
+  if (!sessionUser?.isAdmin) {
+    adminRoot.innerHTML = html`
+      <div class="account-auth">
+        <h2>${sessionUser ? "Доступ ограничен" : "Войдите в аккаунт"}</h2>
+        <p>Управлять товарами могут только администраторы.</p>
+        <a class="button dark" href="account.html">
+          ${sessionUser ? "В личный кабинет" : "Перейти ко входу"} ↗
+        </a>
+      </div>
+    `;
+    return;
+  }
+  adminProducts = (await api("/admin/products")).products;
+  adminRoot.innerHTML = html`
+    <div class="admin-toolbar">
+      <label class="admin-search">
+        Поиск товаров
+        <input
+          type="search"
+          id="adminSearch"
+          placeholder="Название или бренд"
+          value="${esc(adminQuery)}"
+        />
+      </label>
+      <button type="button" class="button dark" data-admin="new">+ Добавить товар</button>
+    </div>
+    <p class="note" id="adminCount"></p>
+    <div id="adminEditor"></div>
+    <div class="admin-list" id="adminList"></div>
+  `;
+  adminRenderList();
+}
+function adminRenderList() {
+  const filtered = adminProducts.filter((p) =>
+    (p.name + " " + p.brand).toLowerCase().includes(adminQuery.toLowerCase()),
+  );
+  $("#adminCount").textContent = `Показано ${filtered.length} из ${adminProducts.length}`;
+  $("#adminList").innerHTML = filtered.length
+    ? filtered
+        .map(
+          (p) => html`
+            <article class="admin-product">
+              <img src="${esc(productImage(p))}" alt="${esc(p.name)}" loading="lazy" />
+              <div class="admin-product-info">
+                <span class="eyebrow">${esc(p.brand)}</span>
+                <h2>${esc(p.name)}</h2>
+                <strong>${money(p.price)}</strong>
+                <p class="note">
+                  ${p.new ? "Новинка · " : ""}${p.sale ? "Со скидкой" : "В каталоге"}
+                </p>
+              </div>
+              <div class="admin-product-actions">
+                <button type="button" class="button" data-admin="edit" data-id="${p.id}">
+                  Редактировать
+                </button>
+                <button
+                  type="button"
+                  class="text-link admin-danger"
+                  data-admin="delete"
+                  data-id="${p.id}"
+                >
+                  Удалить
+                </button>
+              </div>
+            </article>
+          `,
+        )
+        .join("")
+    : '<div class="account-card"><p>Товары не найдены. Измените поиск или добавьте новый товар.</p></div>';
+}
+function adminSpecRow(key = "", value = "") {
+  return html`
+    <div class="admin-spec-row">
+      <label>
+        Характеристика
+        <input
+          type="text"
+          name="specKey"
+          required
+          maxlength="100"
+          value="${esc(key)}"
+          placeholder="Например, Bluetooth"
+        />
+      </label>
+      <label>
+        Значение
+        <input
+          type="text"
+          name="specValue"
+          required
+          maxlength="500"
+          value="${esc(value)}"
+          placeholder="Например, 5.4"
+        />
+      </label>
+      <button
+        type="button"
+        class="admin-remove"
+        data-admin="remove-spec"
+        aria-label="Удалить характеристику"
+      >
+        ×
+      </button>
+    </div>
+  `;
+}
+function adminEdit(product = null) {
+  adminEditing = product?.id ?? null;
+  adminImage = product?.img || "";
+  const p = product || {
+    brand: "",
+    name: "",
+    price: "",
+    old: "",
+    desc: "Беспроводные · TWS",
+    color: "",
+    highlight: "",
+    overview: "",
+    source: "",
+    specs: { Bluetooth: "" },
+  };
+  $("#adminEditor").innerHTML = html`
+    <section class="admin-editor account-card">
+      <div class="section-head">
+        <h2>${product ? "Редактирование товара" : "Новый товар"}</h2>
+        <button type="button" class="text-link" data-admin="cancel">Закрыть ✕</button>
+      </div>
+      <form id="adminProductForm" class="form-grid">
+        <div class="form-columns">
+          ${adminInput(
+            "Бренд",
+            "brand",
+            p.brand,
+            "text",
+            'required maxlength="60" list="adminBrands"',
+          )}${adminInput("Полное название", "name", p.name, "text", 'required maxlength="120"')}
+        </div>
+        <datalist id="adminBrands">
+          ${[...new Set(adminProducts.map((p) => p.brand))]
+            .map((b) => `<option value="${esc(b)}"></option>`)
+            .join("")}
+        </datalist>
+        <div class="form-columns">
+          ${adminInput(
+            "Цена, ₸",
+            "price",
+            p.price,
+            "number",
+            'required min="1" max="100000000" step="1"',
+          )}${adminInput(
+            "Старая цена, ₸",
+            "old",
+            p.old || "",
+            "number",
+            'min="0" max="100000000" step="1"',
+          )}
+        </div>
+        <div class="admin-checks">
+          <label class="check-label">
+            <input type="checkbox" name="new" ${p.new ? "checked" : ""} />
+            Новинка
+          </label>
+          <label class="check-label">
+            <input type="checkbox" name="sale" ${p.sale ? "checked" : ""} />
+            Скидка
+          </label>
+        </div>
+        <h3>Изображение</h3>
+        <div class="admin-image-editor">
+          <div id="adminImagePreview">
+            ${adminImage
+              ? `<img src="${esc(productImage(p))}" alt="Изображение товара" />`
+              : "Выберите изображение"}
+          </div>
+          <div class="form-grid">
+            <label>
+              Загрузить с компьютера
+              <input id="adminImageFile" type="file" accept="image/jpeg,image/png,image/webp" />
+            </label>
+            <small>JPG, PNG или WebP, до 400 КБ.</small>
+            ${adminInput(
+              "Или HTTPS-ссылка / имя файла из assets",
+              "imageUrl",
+              adminImage.startsWith("data:") ? "" : adminImage,
+              "text",
+              'maxlength="2048" placeholder="https://… или airpods-4.jpg"',
+            )}
+          </div>
+        </div>
+        <div class="form-columns">
+          ${adminInput(
+            "Тип и конструкция",
+            "desc",
+            p.desc,
+            "text",
+            'required maxlength="150"',
+          )}${adminInput("Цвет", "color", p.color, "text", 'maxlength="80"')}
+        </div>
+        ${adminInput(
+          "Ключевые особенности",
+          "highlight",
+          p.highlight,
+          "text",
+          'required maxlength="200" placeholder="ANC · Bluetooth 5.4 · до 40 ч"',
+        )}
+        <label>
+          Описание
+          <textarea name="overview" required maxlength="4000" rows="4">${esc(p.overview)}</textarea>
+        </label>
+        ${adminInput(
+          "Страница производителя (необязательно)",
+          "source",
+          p.source,
+          "url",
+          'maxlength="2048" placeholder="https://…"',
+        )}
+        <h3>Характеристики</h3>
+        <div id="adminSpecs">
+          ${Object.entries(p.specs)
+            .map(([k, v]) => adminSpecRow(k, v))
+            .join("")}
+        </div>
+        <button type="button" class="button" data-admin="add-spec">
+          + Добавить характеристику
+        </button>
+        <div id="adminFormError" class="error" role="alert"></div>
+        <div class="admin-form-actions">
+          <button type="submit" class="button dark">
+            ${product ? "Сохранить изменения" : "Добавить в каталог"}
+          </button>
+          <button type="button" class="button" data-admin="cancel">Отмена</button>
+        </div>
+      </form>
+    </section>
+  `;
+  $("#adminEditor").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+document.addEventListener("input", (e) => {
+  if (e.target.id === "adminSearch") {
+    adminQuery = e.target.value;
+    adminRenderList();
+  }
+});
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "adminImageFile") return;
+  const file = e.target.files[0];
+  if (!file) return;
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 400 * 1024) {
+    $("#adminFormError").textContent = "Выберите JPG, PNG или WebP размером до 400 КБ.";
+    e.target.value = "";
+    return;
+  }
+  adminImage = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+  $('[name="imageUrl"]', $("#adminProductForm")).value = "";
+  $("#adminImagePreview").innerHTML = `<img src="${esc(adminImage)}" alt="Изображение товара" />`;
+  $("#adminFormError").textContent = "";
+});
+document.addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-admin]");
+  if (!button) return;
+  const action = button.dataset.admin,
+    product = adminProducts.find((p) => p.id === Number(button.dataset.id));
+  if (action === "new") adminEdit();
+  if (action === "edit" && product) adminEdit(product);
+  if (action === "cancel") {
+    $("#adminEditor").innerHTML = "";
+    adminEditing = null;
+  }
+  if (action === "add-spec") {
+    if ($("#adminSpecs").children.length >= 40) return toast("Можно добавить до 40 характеристик.");
+    $("#adminSpecs").insertAdjacentHTML("beforeend", adminSpecRow());
+  }
+  if (action === "remove-spec") {
+    if ($("#adminSpecs").children.length <= 1)
+      return toast("Оставьте хотя бы одну характеристику.");
+    button.closest(".admin-spec-row").remove();
+  }
+  if (action === "delete" && product)
+    open(
+      "Удалить товар?",
+      html`
+        <p>
+          «${esc(product.name)}» будет удалён из каталога. Состав оформленных заказов сохранится.
+        </p>
+        <div class="admin-form-actions">
+          <button
+            type="button"
+            class="button dark"
+            data-admin="confirm-delete"
+            data-id="${product.id}"
+          >
+            Да, удалить
+          </button>
+          <button type="button" class="button" data-action="close">Отмена</button>
+        </div>
+        <div id="adminDeleteError" class="error" role="alert"></div>
+      `,
+    );
+  if (action === "confirm-delete") {
+    button.disabled = true;
+    try {
+      await api("/admin/products/" + button.dataset.id, {}, "DELETE");
+      close();
+      await adminLoad();
+      toast("Товар удалён");
+    } catch (error) {
+      $("#adminDeleteError").textContent = error.message;
+      button.disabled = false;
+    }
+  }
+});
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "adminProductForm") return;
+  e.preventDefault();
+  const form = e.target,
+    data = Object.fromEntries(new FormData(form)),
+    submit = $('button[type="submit"]', form);
+  const payload = {
+    ...data,
+    price: Number(data.price),
+    old: Number(data.old || 0),
+    new: form.elements.new.checked,
+    sale: form.elements.sale.checked,
+    img: data.imageUrl.trim() || adminImage,
+    specs: [...$("#adminSpecs").children].map((row) => ({
+      key: $('[name="specKey"]', row).value,
+      value: $('[name="specValue"]', row).value,
+    })),
+  };
+  submit.disabled = true;
+  $("#adminFormError").textContent = "";
+  try {
+    await api(
+      "/admin/products" + (adminEditing === null ? "" : "/" + adminEditing),
+      payload,
+      adminEditing === null ? "POST" : "PUT",
+    );
+    await adminLoad();
+    toast("Товар сохранён в каталоге");
+  } catch (error) {
+    $("#adminFormError").textContent = error.message;
+    submit.disabled = false;
+  }
+});
+window.soundcoreReady.then(adminLoad).catch(() => {
+  adminRoot.innerHTML =
+    '<p class="error">Не удалось загрузить панель. Проверьте сервер и обновите страницу.</p>';
+});
