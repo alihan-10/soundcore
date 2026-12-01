@@ -1,0 +1,10 @@
+# Netlify: публикует статический фронтенд из public/ и проксирует /api на бэкенд.
+# Замените адрес на свой сервис Render после его создания.
+[build]
+  publish = "public"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://YOUR-SERVICE.onrender.com/api/:splat"
+  status = 200
+  force = true

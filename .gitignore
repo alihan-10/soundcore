@@ -1,0 +1,6 @@
+node_modules/
+.env
+# База с аккаунтами и заказами не публикуется: сервер сам создаёт её и заполняет каталогом.
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm

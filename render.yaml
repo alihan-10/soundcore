@@ -1,0 +1,29 @@
+# Render: бэкенд (Express + SQLite) и, при желании, весь сайт целиком.
+# Создайте на render.com «New → Blueprint» и выберите свой репозиторий.
+services:
+  - type: web
+    name: soundcore
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server.mjs
+    healthCheckPath: /api/products
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # Один прокси (Render) перед приложением. Если фронтенд на Netlify с проксированием /api,
+      # поставьте 2, чтобы лимиты попыток считались по IP посетителя, а не по IP Netlify.
+      - key: TRUST_PROXY
+        value: "1"
+      # Адрес фронтенда на другом домене, например https://soundcore.netlify.app
+      # (нужен только если сайт открывается не с адреса Render).
+      - key: CORS_ORIGINS
+        sync: false
+      # Почта владельца: этот аккаунт (после подтверждения почты) получит доступ к админ-панели.
+      - key: ADMIN_EMAILS
+        sync: false
+      # Почта (Gmail): адрес и пароль приложения. Вводятся в панели Render, не в файле.
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
