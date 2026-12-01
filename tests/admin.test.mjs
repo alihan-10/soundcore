@@ -1,0 +1,147 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDatabase } from "../server.mjs";
+import { handleApi } from "../server/api.mjs";
+import { makeMailer, signUp } from "./helpers.mjs";
+test("Админ: права, CRUD, картинки, удаление, неизменность истории заказов", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "soundcore-admin-"));
+  let db = openDatabase(join(dir, "test.sqlite"));
+  let cookie = "";
+  const { sent, mailer } = makeMailer();
+  async function call(path, data, method = data === undefined ? "GET" : "POST", withCookie = cookie) {
+    const response = await handleApi(
+      new Request("http://localhost/api" + path, {
+        method,
+        headers: { "Content-Type": "application/json", cookie: withCookie },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+      db,
+      [],
+      mailer,
+    );
+    if (response.headers.has("set-cookie"))
+      cookie = response.headers.get("set-cookie").split(";")[0];
+    return { status: response.status, ...(await response.json()) };
+  }
+  try {
+    assert.equal((await call("/admin/products")).status, 401);
+    const reg = await signUp(call, sent, {
+      name: "Тест админ",
+      email: "admin@example.com",
+      password: "Test-admin-72",
+      isAdmin: true,
+      role: "admin",
+    });
+    const userId = reg.user.id;
+    assert.equal((await call("/me")).user.isAdmin, false);
+    assert.equal((await call("/admin/products")).status, 403);
+    const payload = {
+      brand: "Test Brand",
+      name: "Test Buds",
+      price: 10000,
+      old: 12000,
+      new: true,
+      sale: true,
+      img: "airpods-4.jpg",
+      color: "Белый",
+      desc: "Беспроводные · TWS",
+      highlight: "ANC · 40 ч",
+      overview: "Описание модели",
+      source: "https://example.com/buds",
+      specs: [{ key: "Bluetooth", value: "5.4" }],
+    };
+    assert.equal((await call("/admin/products", payload)).status, 403);
+    assert.equal((await call("/admin/products/0", {}, "DELETE")).status, 403);
+    assert.equal((await call("/admin/products/0", payload, "PUT")).status, 403);
+    await db.prepare("INSERT INTO admins(user_id) VALUES(?)").bind(userId).run();
+    assert.equal((await call("/me")).user.isAdmin, true);
+    assert.equal((await call("/admin/products")).products.length, 27);
+    let result = await call("/admin/products", payload);
+    assert.equal(result.status, 201);
+    const id = result.product.id;
+    assert.ok(id > 27);
+    assert.equal((await call("/products")).products.find((p) => p.id === id).name, "Test Buds");
+    assert.equal((await call("/products/" + id)).product.name, "Test Buds");
+    const sourceCookie = cookie;
+    const order = await call("/orders", {
+      name: "Тест",
+      email: "admin@example.com",
+      phone: "+77000000000",
+      city: "Тест",
+      address: "Тестовый адрес",
+      payment: "cash",
+      items: [{ id, qty: 2 }],
+    });
+    assert.equal(order.status, 201);
+    assert.equal(order.order.total, 22000);
+    result = await call(
+      "/admin/products/" + id,
+      { ...payload, name: "Updated Buds", price: 15000, old: 20000 },
+      "PUT",
+    );
+    assert.equal(result.status, 200);
+    assert.equal((await call("/products")).products.find((p) => p.id === id).price, 15000);
+    assert.equal((await call("/products/" + id)).product.price, 15000);
+    assert.equal(
+      (await call("/admin/products/" + id, { ...payload, img: "javascript:alert(1)" }, "PUT"))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await call("/admin/products/" + id, { ...payload, name: "<script>x</script>" }, "PUT"))
+        .status,
+      400,
+    );
+    assert.equal(
+      (
+        await call(
+          "/admin/products/" + id,
+          {
+            ...payload,
+            specs: [
+              { key: "A", value: "1" },
+              { key: "A", value: "2" },
+            ],
+          },
+          "PUT",
+        )
+      ).status,
+      400,
+    );
+    assert.equal((await call("/admin/products/" + id, { ...payload, old: 10 }, "PUT")).status, 400);
+    assert.equal(
+      (
+        await call(
+          "/admin/products/" + id,
+          { ...payload, img: "data:image/png;base64,aGVsbG8=" },
+          "PUT",
+        )
+      ).status,
+      200,
+    );
+    assert.equal((await call("/admin/products/" + id, undefined, "DELETE")).status, 200);
+    assert.equal((await call("/products/" + id)).status, 404);
+    assert.equal((await call("/admin/products/" + id, {}, "DELETE")).status, 404);
+    assert.equal((await call("/orders")).orders[0].items[0].name, "Test Buds");
+    assert.equal((await call("/orders")).orders[0].items[0].price, 10000);
+    await db.prepare("DELETE FROM admins WHERE user_id=?").bind(userId).run();
+    assert.equal((await call("/admin/products", undefined, "GET", sourceCookie)).status, 403);
+    await db.prepare("INSERT INTO admins(user_id) VALUES(?)").bind(userId).run();
+    const all = (await call("/products")).products;
+    for (const p of all)
+      assert.equal((await call("/admin/products/" + p.id, {}, "DELETE")).status, 200);
+    assert.equal((await call("/products")).products.length, 0);
+    db.close();
+    db = openDatabase(join(dir, "test.sqlite"));
+    assert.equal((await call("/products")).products.length, 0);
+    const newItem = await call("/admin/products", payload);
+    assert.equal(newItem.status, 201);
+    assert.notEqual(newItem.product.id, id);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
