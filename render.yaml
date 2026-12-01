@@ -22,7 +22,12 @@ services:
       # Почта владельца: этот аккаунт (после подтверждения почты) получит доступ к админ-панели.
       - key: ADMIN_EMAILS
         sync: false
-      # Почта (Gmail): адрес и пароль приложения. Вводятся в панели Render, не в файле.
+      # Почта через Google Apps Script (работает на бесплатном Render): см. README.
+      - key: MAIL_WEBHOOK_URL
+        sync: false
+      - key: MAIL_WEBHOOK_SECRET
+        sync: false
+      # Почта через SMTP Gmail (на бесплатном Render порты закрыты; нужен платный тариф).
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS
