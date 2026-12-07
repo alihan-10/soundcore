@@ -42,6 +42,14 @@ async function adminLoad() {
     <p class="note" id="adminCount"></p>
     <div id="adminEditor"></div>
     <div class="admin-list" id="adminList"></div>
+    <div class="admin-db">
+      <h2>База данных (только чтение)</h2>
+      <p class="note">
+        Живые данные базы этого сервера. Секретные поля (хеши паролей, кодов, сессий) скрыты.
+      </p>
+      <button type="button" class="button" data-dbload>Показать таблицы</button>
+      <div id="adminDb"></div>
+    </div>
   `;
   adminRenderList();
 }
@@ -365,4 +373,59 @@ document.addEventListener("submit", async (e) => {
 window.soundcoreReady.then(adminLoad).catch(() => {
   adminRoot.innerHTML =
     '<p class="error">Не удалось загрузить панель. Проверьте сервер и обновите страницу.</p>';
+});
+
+// Просмотр базы данных (только чтение): вкладки по таблицам.
+let dbTables = [],
+  dbActive = "users";
+const dbCell = (column, value) => {
+  if (value === null || value === undefined) return "—";
+  if (/(_at)$/.test(column) && Number.isFinite(Number(value)) && Number(value) > 1e11)
+    return new Date(Number(value)).toLocaleString("ru-RU");
+  return String(value);
+};
+function dbRender() {
+  const table = dbTables.find((t) => t.name === dbActive) || dbTables[0];
+  $("#adminDb").innerHTML = html`
+    <div class="db-tabs">
+      ${dbTables
+        .map(
+          (t) =>
+            `<button type="button" class="${t.name === table.name ? "button dark" : "button"}" data-dbtab="${esc(t.name)}">${esc(t.name)} (${t.total})</button>`,
+        )
+        .join("")}
+    </div>
+    <p class="note">Таблица ${esc(table.name)}: всего записей ${table.total}, показаны последние 20.</p>
+    <div class="db-scroll">
+      ${
+        table.rows.length
+          ? `<table class="db-table"><thead><tr>${table.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${table.rows
+              .map(
+                (r) =>
+                  `<tr>${r.map((v, i) => `<td>${esc(dbCell(table.columns[i], v))}</td>`).join("")}</tr>`,
+              )
+              .join("")}</tbody></table>`
+          : '<p class="note">В таблице пока нет записей.</p>'
+      }
+    </div>
+  `;
+}
+document.addEventListener("click", async (e) => {
+  const load = e.target.closest("[data-dbload]");
+  const tab = e.target.closest("[data-dbtab]");
+  if (!load && !tab) return;
+  if (tab) {
+    dbActive = tab.dataset.dbtab;
+    return dbRender();
+  }
+  load.disabled = true;
+  try {
+    dbTables = (await api("/admin/db")).tables;
+    dbRender();
+    load.textContent = "Обновить";
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    load.disabled = false;
+  }
 });
