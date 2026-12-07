@@ -542,6 +542,28 @@ export async function handleApi(request, db, allowedOrigins = [], mailer = null)
         .all();
       return reply({ orders: results.map((r) => JSON.parse(r.details)) });
     }
+    const cancel = route.match(/^\/orders\/([A-Z0-9-]{3,40})\/cancel$/);
+    if (cancel && method === "POST") {
+      // Отменить можно только свой заказ и только пока он «Оформлен». Заказ остаётся в истории.
+      const u = requireUser();
+      const row = await db
+        .prepare("SELECT details FROM orders WHERE id=? AND user_id=?")
+        .bind(cancel[1], u.id)
+        .first();
+      if (!row) fail("Заказ не найден.", 404);
+      const order = JSON.parse(row.details);
+      if (order.status === "Отменён") fail("Заказ уже отменён.", 409);
+      if (order.status && order.status !== "Оформлен" && order.status !== "Ожидает подтверждения")
+        fail("Этот заказ уже нельзя отменить.", 409);
+      order.status = "Отменён";
+      order.cancelledAt = now;
+      const result = await db
+        .prepare("UPDATE orders SET details=? WHERE id=? AND user_id=?")
+        .bind(JSON.stringify(order), cancel[1], u.id)
+        .run();
+      if (!result.meta.changes) fail("Заказ не найден.", 404);
+      return reply({ order });
+    }
     if (route === "/orders" && method === "POST") {
       // Заказ оформляет только вошедший пользователь; письмо уходит на подтверждённый email аккаунта.
       const buyer = requireUser();
