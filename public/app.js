@@ -1004,6 +1004,9 @@ function orderHtml(o) {
       <strong>${esc(!o.status || o.status === "Ожидает подтверждения" ? "Оформлен" : o.status)}</strong>
       <br />
       ${o.deliveryMethod === "pickup" ? "Самовывоз" : "Доставка"}: ${esc(o.city)}, ${esc(o.address)}
+      ${!o.status || o.status === "Оформлен" || o.status === "Ожидает подтверждения"
+        ? html`<br /><button type="button" class="text-link order-cancel" data-action="cancel-order" data-number="${esc(o.number)}">Отменить заказ</button>`
+        : ""}
     </div>
   `;
 }
@@ -1333,6 +1336,18 @@ document.addEventListener("click", async (e) => {
       break;
     case "register-tab":
       auth("register");
+      break;
+    case "cancel-order":
+      if (!confirm("Отменить заказ " + b.dataset.number + "?")) break;
+      b.disabled = true;
+      try {
+        await api("/orders/" + encodeURIComponent(b.dataset.number) + "/cancel", {});
+        toast("Заказ отменён");
+        await account();
+      } catch (error) {
+        toast(error.message);
+        b.disabled = false;
+      }
       break;
     case "logout":
       try {
