@@ -266,6 +266,35 @@ export async function handleApi(request, db, allowedOrigins = [], mailer = null)
     if (route.startsWith("/admin/")) {
       requireAdmin();
       await seedProducts(db);
+      if (route === "/admin/db" && method === "GET") {
+        // Просмотр базы только для чтения: имена таблиц заданы списком, секретные поля скрыты.
+        const tables = [
+          "users", "orders", "products", "support_messages", "user_state",
+          "email_verifications", "password_resets", "admins", "sessions", "rate_limits",
+        ];
+        const secret = new Set(["password_hash", "recovery_hash", "token_hash", "code_hash", "key"]);
+        const out = [];
+        for (const name of tables) {
+          try {
+            const total = (await db.prepare(`SELECT COUNT(*) AS n FROM ${name}`).first()).n;
+            const { results } = await db
+              .prepare(`SELECT * FROM ${name} ORDER BY rowid DESC LIMIT 20`)
+              .all();
+            const columns = results.length ? Object.keys(results[0]) : [];
+            const rows = results.map((r) =>
+              columns.map((c) => {
+                if (secret.has(c)) return "•••• (хеш скрыт)";
+                const v = r[c];
+                return typeof v === "string" && v.length > 160 ? v.slice(0, 160) + "…" : v;
+              }),
+            );
+            out.push({ name, total, columns, rows });
+          } catch {
+            out.push({ name, total: 0, columns: [], rows: [], missing: true });
+          }
+        }
+        return reply({ tables: out });
+      }
       if (route === "/admin/products" && method === "GET") {
         const { results } = await db.prepare("SELECT * FROM products ORDER BY id DESC").all();
         return reply({ products: results.map(productFromRow) });
