@@ -142,6 +142,17 @@ test("Каталог, аккаунты, смена имени/пароля и з
     });
     assert.equal(other.status, 200);
     assert.deepEqual((await call("/orders")).orders, []);
+    // Чужой заказ отменить нельзя; свой можно один раз, и он остаётся в истории со статусом «Отменён».
+    assert.equal((await call(`/orders/${orderNumber}/cancel`, {})).status, 404);
+    assert.equal((await call("/login", { email, password: "Reset-password-93" })).status, 200);
+    r = await call(`/orders/${orderNumber}/cancel`, {});
+    assert.equal(r.status, 200);
+    assert.equal(r.order.status, "Отменён");
+    assert.equal((await call(`/orders/${orderNumber}/cancel`, {})).status, 409);
+    const history = (await call("/orders")).orders;
+    assert.equal(history.length, 1);
+    assert.equal(history[0].status, "Отменён");
+    assert.equal((await call("/login", { email: "other@example.com", password })).status, 200);
     const denied = await handleApi(
       new Request("http://localhost:8000/api/profile", {
         method: "PATCH",
