@@ -3273,3 +3273,15 @@ button.is-loading:not(.dark)::after {
     background-size: 100% 100%;
   }
 }
+
+/* Просмотр базы данных в админ-панели */
+.admin-db{margin-top:48px;padding-top:24px;border-top:1px solid var(--line,#e6e8e2)}
+.admin-db h2{margin:0 0 8px}
+.db-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.db-tabs .button{padding:8px 14px;font-size:14px}
+.db-scroll{overflow-x:auto;border:1px solid var(--line,#e6e8e2);border-radius:12px}
+.db-table{border-collapse:collapse;width:100%;font-size:14px}
+.db-table th,.db-table td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line,#e6e8e2);white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.db-table th{background:rgba(0,0,0,.04);font-weight:700}
+
+.order-cancel{margin-top:8px;color:#9b302a}
