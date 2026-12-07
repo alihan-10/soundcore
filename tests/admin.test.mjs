@@ -38,6 +38,7 @@ test("Админ: права, CRUD, картинки, удаление, неиз
     const userId = reg.user.id;
     assert.equal((await call("/me")).user.isAdmin, false);
     assert.equal((await call("/admin/products")).status, 403);
+    assert.equal((await call("/admin/db")).status, 403);
     const payload = {
       brand: "Test Brand",
       name: "Test Buds",
@@ -59,6 +60,14 @@ test("Админ: права, CRUD, картинки, удаление, неиз
     await db.prepare("INSERT INTO admins(user_id) VALUES(?)").bind(userId).run();
     assert.equal((await call("/me")).user.isAdmin, true);
     assert.equal((await call("/admin/products")).products.length, 27);
+    const view = await call("/admin/db");
+    const users = view.tables.find((t) => t.name === "users");
+    assert.equal(users.total, 1);
+    assert.ok(users.columns.includes("email") && users.rows[0].includes("admin@example.com"));
+    const dump = JSON.stringify(view);
+    const stored = await db.prepare("SELECT password_hash AS h FROM users WHERE id=?").bind(userId).first();
+    assert.ok(!dump.includes(stored.h), "хеш пароля не должен отдаваться");
+    assert.notEqual((await call("/admin/db", {})).status, 200); // запись через этот адрес невозможна
     let result = await call("/admin/products", payload);
     assert.equal(result.status, 201);
     const id = result.product.id;
