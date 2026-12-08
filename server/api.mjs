@@ -3,16 +3,11 @@ import { initialProducts } from "../database/products.mjs";
 import { allowsOrigin } from "./cors.mjs";
 import { orderMail, resetCodeMail, verifyMail } from "./mail.mjs";
 const encoder = new TextEncoder();
-// Таблицы сайта: их нельзя удалить из консоли, иначе сайт перестанет работать.
+// Таблицы сайта, доступные для просмотра и правки строк в админ-панели.
 const DB_TABLES = [
   "users", "orders", "products", "support_messages", "user_state",
   "email_verifications", "password_resets", "admins", "sessions", "rate_limits",
 ];
-const CORE_TABLES = new Set([...DB_TABLES, "settings"]);
-// Временные таблицы можно очищать целиком; в остальных DELETE требует WHERE.
-const CLEARABLE_TABLES = new Set([
-  "support_messages", "email_verifications", "password_resets", "sessions", "rate_limits",
-]);
 const SECRET_COLUMNS = /password_hash|recovery_hash|token_hash|code_hash/i;
 const hex = (bytes) =>
   [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -377,55 +372,6 @@ export async function handleApi(request, db, allowedOrigins = [], mailer = null)
           return reply({ ok: true });
         }
         fail("Неизвестное действие.");
-      }
-      if (route === "/admin/sql" && method === "POST") {
-        // SQL-консоль администратора: один запрос за раз. Чтение свободно, изменения только с подтверждением.
-        const raw = typeof body.sql === "string" ? body.sql.trim().replace(/;+\s*$/, "") : "";
-        if (!raw || raw.length > 2000) fail("Введите SQL-запрос (до 2000 символов).");
-        if (/;|--|\/\*/.test(raw)) fail("Допускается один запрос без комментариев и точки с запятой внутри.");
-        if (SECRET_COLUMNS.test(raw)) fail("Хеши паролей, кодов и сессий скрыты и недоступны из консоли.");
-        const kind = raw.match(/^\s*(\w+)/)?.[1]?.toUpperCase();
-        if (kind === "SELECT") {
-          let results;
-          try {
-            ({ results } = await db.prepare(raw).all());
-          } catch (error) {
-            fail("Ошибка SQL: " + String(error.message).slice(0, 200));
-          }
-          const columns = results.length ? Object.keys(results[0]) : [];
-          const rows = results.slice(0, 200).map((r) =>
-            columns.map((c) => {
-              const v = r[c];
-              return typeof v === "string" && v.length > 160 ? v.slice(0, 160) + "…" : v;
-            }),
-          );
-          return reply({ kind: "select", columns, rows, total: results.length });
-        }
-        const ident = "([A-Za-z_][A-Za-z0-9_]*)";
-        const patterns = {
-          INSERT: new RegExp(`^INSERT\\s+(?:OR\\s+\\w+\\s+)?INTO\\s+${ident}\\b`, "i"),
-          UPDATE: new RegExp(`^UPDATE\\s+${ident}\\b`, "i"),
-          DELETE: new RegExp(`^DELETE\\s+FROM\\s+${ident}\\b`, "i"),
-          CREATE: new RegExp(`^CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?${ident}\\b`, "i"),
-          DROP: new RegExp(`^DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?${ident}\\s*$`, "i"),
-        };
-        const match = patterns[kind]?.exec(raw);
-        if (!match)
-          fail("Разрешены запросы SELECT, INSERT, UPDATE, DELETE, CREATE TABLE и DROP TABLE.");
-        const table = match[1].toLowerCase();
-        if (body.confirm !== true) fail("Для изменения базы подтвердите действие.");
-        if (kind === "DROP" && CORE_TABLES.has(table))
-          fail("Таблицы сайта удалять нельзя: сайт перестанет работать. Можно удалить свои таблицы.");
-        if (kind === "CREATE" && CORE_TABLES.has(table)) fail("Это имя занято таблицей сайта.");
-        if (kind === "DELETE" && CORE_TABLES.has(table) && !CLEARABLE_TABLES.has(table) && !/\bWHERE\b/i.test(raw))
-          fail("Удаление всех строк этой таблицы запрещено: добавьте условие WHERE.");
-        let changes = 0;
-        try {
-          changes = (await db.prepare(raw).run()).meta.changes;
-        } catch (error) {
-          fail("Ошибка SQL: " + String(error.message).slice(0, 200));
-        }
-        return reply({ kind: "write", changes });
       }
       if (route === "/admin/products" && method === "GET") {
         const { results } = await db.prepare("SELECT * FROM products ORDER BY id DESC").all();
