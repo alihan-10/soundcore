@@ -43,12 +43,29 @@ async function adminLoad() {
     <div id="adminEditor"></div>
     <div class="admin-list" id="adminList"></div>
     <div class="admin-db">
-      <h2>База данных (только чтение)</h2>
+      <h2>База данных</h2>
       <p class="note">
-        Живые данные базы этого сервера. Секретные поля (хеши паролей, кодов, сессий) скрыты.
+        Живые данные базы этого сервера: можно изменять и удалять строки. Секретные поля (хеши
+        паролей, кодов, сессий) скрыты и недоступны. Товары правятся в разделе выше.
       </p>
       <button type="button" class="button" data-dbload>Показать таблицы</button>
       <div id="adminDb"></div>
+      <div class="db-console">
+        <h3>SQL-запрос</h3>
+        <textarea id="sqlText" rows="3" spellcheck="false" placeholder="SELECT * FROM users"></textarea>
+        <label class="db-confirm">
+          <input type="checkbox" id="sqlWrite" />
+          Разрешить изменение базы (INSERT, UPDATE, DELETE, CREATE TABLE, DROP TABLE для своих таблиц)
+        </label>
+        <div class="db-examples">
+          <button type="button" class="text-link" data-sqlexample="SELECT * FROM users">пользователи</button>
+          <button type="button" class="text-link" data-sqlexample="SELECT id, date(created_at/1000,'unixepoch') AS day FROM orders">заказы по дням</button>
+          <button type="button" class="text-link" data-sqlexample="CREATE TABLE demo (id INTEGER, note TEXT)">создать таблицу demo</button>
+          <button type="button" class="text-link" data-sqlexample="DROP TABLE demo">удалить таблицу demo</button>
+        </div>
+        <button type="button" class="button dark" data-sqlrun>Выполнить</button>
+        <div id="sqlResult"></div>
+      </div>
     </div>
   `;
   adminRenderList();
@@ -375,9 +392,10 @@ window.soundcoreReady.then(adminLoad).catch(() => {
     '<p class="error">Не удалось загрузить панель. Проверьте сервер и обновите страницу.</p>';
 });
 
-// Просмотр базы данных (только чтение): вкладки по таблицам.
+// Просмотр и правка базы данных: вкладки по таблицам, правка и удаление строк, SQL-консоль.
 let dbTables = [],
-  dbActive = "users";
+  dbActive = "users",
+  dbEditing = null;
 const dbCell = (column, value) => {
   if (value === null || value === undefined) return "—";
   if (/(_at)$/.test(column) && Number.isFinite(Number(value)) && Number(value) > 1e11)
@@ -386,6 +404,27 @@ const dbCell = (column, value) => {
 };
 function dbRender() {
   const table = dbTables.find((t) => t.name === dbActive) || dbTables[0];
+  const head = table.columns.map((c) => `<th>${esc(c)}</th>`).join("") + (table.editable ? "<th></th>" : "");
+  const body = table.rows
+    .map((r, index) => {
+      const id = table.ids[index];
+      if (dbEditing && dbEditing.table === table.name && dbEditing.rowid === id) {
+        const cells = table.columns
+          .map((c, i) =>
+            table.locked.includes(c) || c === "id" || c === "user_id"
+              ? `<td>${esc(dbCell(c, r[i]))}</td>`
+              : `<td><input class="db-edit" data-col="${esc(c)}" value="${esc(dbEditing.values[c] ?? "")}" /></td>`,
+          )
+          .join("");
+        return `<tr class="db-editing">${cells}<td class="db-actions"><button type="button" class="button dark" data-dbsave>Сохранить</button> <button type="button" class="text-link" data-dbcancel>Отмена</button></td></tr>`;
+      }
+      const cells = r.map((v, i) => `<td>${esc(dbCell(table.columns[i], v))}</td>`).join("");
+      const actions = table.editable
+        ? `<td class="db-actions"><button type="button" class="text-link" data-dbedit="${id}">Изменить</button> <button type="button" class="text-link admin-danger" data-dbdelete="${id}">Удалить</button></td>`
+        : "";
+      return `<tr>${cells}${actions}</tr>`;
+    })
+    .join("");
   $("#adminDb").innerHTML = html`
     <div class="db-tabs">
       ${dbTables
@@ -399,33 +438,89 @@ function dbRender() {
     <div class="db-scroll">
       ${
         table.rows.length
-          ? `<table class="db-table"><thead><tr>${table.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${table.rows
-              .map(
-                (r) =>
-                  `<tr>${r.map((v, i) => `<td>${esc(dbCell(table.columns[i], v))}</td>`).join("")}</tr>`,
-              )
-              .join("")}</tbody></table>`
+          ? `<table class="db-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
           : '<p class="note">В таблице пока нет записей.</p>'
       }
     </div>
   `;
 }
+async function dbReload() {
+  dbTables = (await api("/admin/db")).tables;
+  dbEditing = null;
+  dbRender();
+}
 document.addEventListener("click", async (e) => {
-  const load = e.target.closest("[data-dbload]");
-  const tab = e.target.closest("[data-dbtab]");
-  if (!load && !tab) return;
-  if (tab) {
-    dbActive = tab.dataset.dbtab;
-    return dbRender();
-  }
-  load.disabled = true;
+  const t = e.target;
+  const load = t.closest("[data-dbload]");
+  const tab = t.closest("[data-dbtab]");
+  const edit = t.closest("[data-dbedit]");
+  const del = t.closest("[data-dbdelete]");
+  const save = t.closest("[data-dbsave]");
+  const cancel = t.closest("[data-dbcancel]");
+  const example = t.closest("[data-sqlexample]");
+  const run = t.closest("[data-sqlrun]");
   try {
-    dbTables = (await api("/admin/db")).tables;
-    dbRender();
-    load.textContent = "Обновить";
+    if (load) {
+      load.disabled = true;
+      try {
+        await dbReload();
+        load.textContent = "Обновить";
+      } finally {
+        load.disabled = false;
+      }
+    } else if (tab) {
+      dbActive = tab.dataset.dbtab;
+      dbEditing = null;
+      dbRender();
+    } else if (edit) {
+      const rowid = Number(edit.dataset.dbedit);
+      const { values } = await api("/admin/db/row", { table: dbActive, rowid, action: "get" });
+      dbEditing = { table: dbActive, rowid, values, original: { ...values } };
+      dbRender();
+    } else if (cancel) {
+      dbEditing = null;
+      dbRender();
+    } else if (save) {
+      const changed = {};
+      for (const input of document.querySelectorAll(".db-edit")) {
+        if (input.value !== String(dbEditing.original[input.dataset.col] ?? ""))
+          changed[input.dataset.col] = input.value;
+      }
+      if (!Object.keys(changed).length) {
+        dbEditing = null;
+        return dbRender();
+      }
+      await api("/admin/db/row", { table: dbActive, rowid: dbEditing.rowid, action: "update", values: changed });
+      await dbReload();
+      toast("Строка сохранена в базе");
+    } else if (del) {
+      if (!confirm("Удалить эту строку из таблицы " + dbActive + "? Это действие нельзя отменить.")) return;
+      await api("/admin/db/row", { table: dbActive, rowid: Number(del.dataset.dbdelete), action: "delete" });
+      await dbReload();
+      toast("Строка удалена");
+    } else if (example) {
+      $("#sqlText").value = example.dataset.sqlexample;
+    } else if (run) {
+      const sql = $("#sqlText").value,
+        write = $("#sqlWrite").checked;
+      run.disabled = true;
+      try {
+        const result = await api("/admin/sql", { sql, confirm: write });
+        if (result.kind === "select") {
+          $("#sqlResult").innerHTML = result.columns.length
+            ? `<p class="note">Строк: ${result.total}${result.total > 200 ? " (показаны первые 200)" : ""}</p><div class="db-scroll"><table class="db-table"><thead><tr>${result.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${result.rows.map((r) => `<tr>${r.map((v, i) => `<td>${esc(dbCell(result.columns[i], v))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+            : '<p class="note">Запрос выполнен, строк нет.</p>';
+        } else {
+          $("#sqlResult").innerHTML = `<p class="note">Готово. Изменено строк: ${result.changes}.</p>`;
+          if (dbTables.length) await dbReload();
+        }
+      } catch (error) {
+        $("#sqlResult").innerHTML = `<p class="error">${esc(error.message)}</p>`;
+      } finally {
+        run.disabled = false;
+      }
+    }
   } catch (error) {
     toast(error.message);
-  } finally {
-    load.disabled = false;
   }
 });
