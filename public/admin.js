@@ -50,22 +50,6 @@ async function adminLoad() {
       </p>
       <button type="button" class="button" data-dbload>Показать таблицы</button>
       <div id="adminDb"></div>
-      <div class="db-console">
-        <h3>SQL-запрос</h3>
-        <textarea id="sqlText" rows="3" spellcheck="false" placeholder="SELECT * FROM users"></textarea>
-        <label class="db-confirm">
-          <input type="checkbox" id="sqlWrite" />
-          Разрешить изменение базы (INSERT, UPDATE, DELETE, CREATE TABLE, DROP TABLE для своих таблиц)
-        </label>
-        <div class="db-examples">
-          <button type="button" class="text-link" data-sqlexample="SELECT * FROM users">пользователи</button>
-          <button type="button" class="text-link" data-sqlexample="SELECT id, date(created_at/1000,'unixepoch') AS day FROM orders">заказы по дням</button>
-          <button type="button" class="text-link" data-sqlexample="CREATE TABLE demo (id INTEGER, note TEXT)">создать таблицу demo</button>
-          <button type="button" class="text-link" data-sqlexample="DROP TABLE demo">удалить таблицу demo</button>
-        </div>
-        <button type="button" class="button dark" data-sqlrun>Выполнить</button>
-        <div id="sqlResult"></div>
-      </div>
     </div>
   `;
   adminRenderList();
@@ -392,7 +376,7 @@ window.soundcoreReady.then(adminLoad).catch(() => {
     '<p class="error">Не удалось загрузить панель. Проверьте сервер и обновите страницу.</p>';
 });
 
-// Просмотр и правка базы данных: вкладки по таблицам, правка и удаление строк, SQL-консоль.
+// Просмотр и правка базы данных: вкладки по таблицам, правка и удаление строк.
 let dbTables = [],
   dbActive = "users",
   dbEditing = null;
@@ -457,8 +441,6 @@ document.addEventListener("click", async (e) => {
   const del = t.closest("[data-dbdelete]");
   const save = t.closest("[data-dbsave]");
   const cancel = t.closest("[data-dbcancel]");
-  const example = t.closest("[data-sqlexample]");
-  const run = t.closest("[data-sqlrun]");
   try {
     if (load) {
       load.disabled = true;
@@ -498,27 +480,6 @@ document.addEventListener("click", async (e) => {
       await api("/admin/db/row", { table: dbActive, rowid: Number(del.dataset.dbdelete), action: "delete" });
       await dbReload();
       toast("Строка удалена");
-    } else if (example) {
-      $("#sqlText").value = example.dataset.sqlexample;
-    } else if (run) {
-      const sql = $("#sqlText").value,
-        write = $("#sqlWrite").checked;
-      run.disabled = true;
-      try {
-        const result = await api("/admin/sql", { sql, confirm: write });
-        if (result.kind === "select") {
-          $("#sqlResult").innerHTML = result.columns.length
-            ? `<p class="note">Строк: ${result.total}${result.total > 200 ? " (показаны первые 200)" : ""}</p><div class="db-scroll"><table class="db-table"><thead><tr>${result.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${result.rows.map((r) => `<tr>${r.map((v, i) => `<td>${esc(dbCell(result.columns[i], v))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
-            : '<p class="note">Запрос выполнен, строк нет.</p>';
-        } else {
-          $("#sqlResult").innerHTML = `<p class="note">Готово. Изменено строк: ${result.changes}.</p>`;
-          if (dbTables.length) await dbReload();
-        }
-      } catch (error) {
-        $("#sqlResult").innerHTML = `<p class="error">${esc(error.message)}</p>`;
-      } finally {
-        run.disabled = false;
-      }
     }
   } catch (error) {
     toast(error.message);
