@@ -3288,8 +3288,3 @@ button.is-loading:not(.dark)::after {
 .db-actions{white-space:nowrap}
 .db-edit{width:100%;min-width:120px;padding:6px 8px;border:1px solid var(--line,#cfd3ca);border-radius:8px;font:inherit}
 .db-editing td{background:rgba(120,160,60,.08)}
-.db-console{margin-top:28px;display:grid;gap:12px}
-.db-console h3{margin:0}
-.db-console textarea{width:100%;padding:10px 12px;border:1px solid var(--line,#cfd3ca);border-radius:10px;font:14px/1.4 ui-monospace,Menlo,Consolas,monospace}
-.db-confirm{display:flex;gap:8px;align-items:flex-start;font-size:14px}
-.db-examples{display:flex;flex-wrap:wrap;gap:14px;font-size:14px}
