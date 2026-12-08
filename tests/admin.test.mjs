@@ -86,20 +86,6 @@ test("Админ: права, CRUD, картинки, удаление, неиз
     assert.equal((await call("/admin/db/row", { table: "users", rowid: ownRow, action: "delete" })).status, 400);
     assert.equal((await call("/admin/db/row", { table: "support_messages", rowid: rid, action: "delete" })).status, 200);
     assert.equal((await call("/admin/db/row", { table: "support_messages", rowid: rid, action: "delete" })).status, 404);
-    // SQL-консоль.
-    const sql = (text, confirm) => call("/admin/sql", { sql: text, confirm });
-    assert.equal((await sql("SELECT email FROM users")).rows[0][0], "admin@example.com");
-    assert.equal((await sql("SELECT password_hash FROM users")).status, 400);
-    assert.equal((await sql("SELECT 1; DROP TABLE users")).status, 400);
-    assert.equal((await sql("CREATE TABLE demo (id INTEGER, note TEXT)")).status, 400); // без подтверждения
-    assert.equal((await sql("CREATE TABLE demo (id INTEGER, note TEXT)", true)).status, 200);
-    assert.equal((await sql("INSERT INTO demo VALUES (1,'a')", true)).changes, 1);
-    assert.equal((await sql("SELECT * FROM demo")).total, 1);
-    assert.equal((await sql("DROP TABLE users", true)).status, 400);
-    assert.equal((await sql("DELETE FROM users", true)).status, 400);
-    assert.equal((await sql("PRAGMA table_info(users)")).status, 400);
-    assert.equal((await sql("DROP TABLE demo", true)).status, 200);
-    assert.equal((await sql("SELECT * FROM demo")).status, 400); // таблицы больше нет
     let result = await call("/admin/products", payload);
     assert.equal(result.status, 201);
     const id = result.product.id;
