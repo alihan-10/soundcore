@@ -68,6 +68,38 @@ test("Админ: права, CRUD, картинки, удаление, неиз
     const stored = await db.prepare("SELECT password_hash AS h FROM users WHERE id=?").bind(userId).first();
     assert.ok(!dump.includes(stored.h), "хеш пароля не должен отдаваться");
     assert.notEqual((await call("/admin/db", {})).status, 200); // запись через этот адрес невозможна
+    // Правка строк: поддержка, JSON-поля, защита своего аккаунта, секретные поля, товары.
+    await db
+      .prepare("INSERT INTO support_messages(id,user_id,name,email,message,created_at) VALUES('m1',NULL,'Аня','a@b.kz','Привет, магазин',1700000000000)")
+      .run();
+    const sm = (await call("/admin/db")).tables.find((t) => t.name === "support_messages");
+    assert.equal(sm.ids.length, 1);
+    const rid = sm.ids[0];
+    assert.equal((await call("/admin/db/row", { table: "support_messages", rowid: rid, action: "get" })).values.message, "Привет, магазин");
+    assert.equal((await call("/admin/db/row", { table: "support_messages", rowid: rid, action: "update", values: { message: "Изменено админом" } })).status, 200);
+    assert.equal((await db.prepare("SELECT message FROM support_messages WHERE id='m1'").first()).message, "Изменено админом");
+    assert.equal((await call("/admin/db/row", { table: "support_messages", rowid: rid, action: "update", values: { id: "x" } })).status, 400);
+    assert.equal((await call("/admin/db/row", { table: "users", rowid: 1, action: "update", values: { password_hash: "x" } })).status, 400);
+    assert.equal((await call("/admin/db/row", { table: "products", rowid: 1, action: "delete" })).status, 400);
+    assert.equal((await call("/admin/db/row", { table: "nope", rowid: 1, action: "delete" })).status, 400);
+    const ownRow = (await call("/admin/db")).tables.find((t) => t.name === "users").ids[0];
+    assert.equal((await call("/admin/db/row", { table: "users", rowid: ownRow, action: "delete" })).status, 400);
+    assert.equal((await call("/admin/db/row", { table: "support_messages", rowid: rid, action: "delete" })).status, 200);
+    assert.equal((await call("/admin/db/row", { table: "support_messages", rowid: rid, action: "delete" })).status, 404);
+    // SQL-консоль.
+    const sql = (text, confirm) => call("/admin/sql", { sql: text, confirm });
+    assert.equal((await sql("SELECT email FROM users")).rows[0][0], "admin@example.com");
+    assert.equal((await sql("SELECT password_hash FROM users")).status, 400);
+    assert.equal((await sql("SELECT 1; DROP TABLE users")).status, 400);
+    assert.equal((await sql("CREATE TABLE demo (id INTEGER, note TEXT)")).status, 400); // без подтверждения
+    assert.equal((await sql("CREATE TABLE demo (id INTEGER, note TEXT)", true)).status, 200);
+    assert.equal((await sql("INSERT INTO demo VALUES (1,'a')", true)).changes, 1);
+    assert.equal((await sql("SELECT * FROM demo")).total, 1);
+    assert.equal((await sql("DROP TABLE users", true)).status, 400);
+    assert.equal((await sql("DELETE FROM users", true)).status, 400);
+    assert.equal((await sql("PRAGMA table_info(users)")).status, 400);
+    assert.equal((await sql("DROP TABLE demo", true)).status, 200);
+    assert.equal((await sql("SELECT * FROM demo")).status, 400); // таблицы больше нет
     let result = await call("/admin/products", payload);
     assert.equal(result.status, 201);
     const id = result.product.id;
