@@ -3,6 +3,17 @@ import { initialProducts } from "../database/products.mjs";
 import { allowsOrigin } from "./cors.mjs";
 import { orderMail, resetCodeMail, verifyMail } from "./mail.mjs";
 const encoder = new TextEncoder();
+// Таблицы сайта: их нельзя удалить из консоли, иначе сайт перестанет работать.
+const DB_TABLES = [
+  "users", "orders", "products", "support_messages", "user_state",
+  "email_verifications", "password_resets", "admins", "sessions", "rate_limits",
+];
+const CORE_TABLES = new Set([...DB_TABLES, "settings"]);
+// Временные таблицы можно очищать целиком; в остальных DELETE требует WHERE.
+const CLEARABLE_TABLES = new Set([
+  "support_messages", "email_verifications", "password_resets", "sessions", "rate_limits",
+]);
+const SECRET_COLUMNS = /password_hash|recovery_hash|token_hash|code_hash/i;
 const hex = (bytes) =>
   [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -268,19 +279,17 @@ export async function handleApi(request, db, allowedOrigins = [], mailer = null)
       await seedProducts(db);
       if (route === "/admin/db" && method === "GET") {
         // Просмотр базы только для чтения: имена таблиц заданы списком, секретные поля скрыты.
-        const tables = [
-          "users", "orders", "products", "support_messages", "user_state",
-          "email_verifications", "password_resets", "admins", "sessions", "rate_limits",
-        ];
+        const tables = DB_TABLES;
         const secret = new Set(["password_hash", "recovery_hash", "token_hash", "code_hash", "key"]);
         const out = [];
         for (const name of tables) {
           try {
             const total = (await db.prepare(`SELECT COUNT(*) AS n FROM ${name}`).first()).n;
             const { results } = await db
-              .prepare(`SELECT * FROM ${name} ORDER BY rowid DESC LIMIT 20`)
+              .prepare(`SELECT rowid AS __rowid, * FROM ${name} ORDER BY rowid DESC LIMIT 20`)
               .all();
-            const columns = results.length ? Object.keys(results[0]) : [];
+            const ids = results.map((r) => r.__rowid);
+            const columns = results.length ? Object.keys(results[0]).filter((c) => c !== "__rowid") : [];
             const rows = results.map((r) =>
               columns.map((c) => {
                 if (secret.has(c)) return "•••• (хеш скрыт)";
@@ -288,12 +297,135 @@ export async function handleApi(request, db, allowedOrigins = [], mailer = null)
                 return typeof v === "string" && v.length > 160 ? v.slice(0, 160) + "…" : v;
               }),
             );
-            out.push({ name, total, columns, rows });
+            out.push({
+              name,
+              total,
+              columns,
+              rows,
+              ids,
+              locked: columns.filter((c) => secret.has(c)),
+              editable: name !== "products",
+            });
           } catch {
             out.push({ name, total: 0, columns: [], rows: [], missing: true });
           }
         }
         return reply({ tables: out });
+      }
+      if (route === "/admin/db/row" && method === "POST") {
+        // Правка и удаление строки таблицы из админ-панели. Товары правятся в разделе «Товары».
+        const name = String(body.table || "");
+        if (!DB_TABLES.includes(name)) fail("Неизвестная таблица.");
+        if (name === "products") fail("Товары редактируются в разделе «Товары» выше.");
+        const rowid = Number(body.rowid);
+        if (!Number.isSafeInteger(rowid)) fail("Неверная строка.");
+        const row = await db
+          .prepare(`SELECT rowid AS __rowid, * FROM ${name} WHERE rowid=?`)
+          .bind(rowid)
+          .first();
+        if (!row) fail("Строка уже удалена. Обновите таблицу.", 404);
+        const hidden = (c) => c === "__rowid" || SECRET_COLUMNS.test(c) || (name === "rate_limits" && c === "key");
+        const columns = Object.keys(row).filter((c) => !hidden(c));
+        if (body.action === "get") {
+          return reply({ values: Object.fromEntries(columns.map((c) => [c, row[c]])) });
+        }
+        if (body.action === "delete") {
+          if ((name === "users" && row.id === current.id) || (name === "admins" && row.user_id === current.id))
+            fail("Нельзя удалить свой аккаунт или свои права администратора.");
+          await db.prepare(`DELETE FROM ${name} WHERE rowid=?`).bind(rowid).run();
+          return reply({ ok: true });
+        }
+        if (body.action === "update") {
+          const values = body.values && typeof body.values === "object" ? body.values : {};
+          const keys = Object.keys(values);
+          if (!keys.length) fail("Нет изменений.");
+          const info = new Map(
+            (await db.prepare(`PRAGMA table_info(${name})`).all()).results.map((c) => [c.name, c]),
+          );
+          const set = [],
+            args = [];
+          for (const key of keys) {
+            if (!columns.includes(key) || ["id", "user_id"].includes(key))
+              fail(`Поле «${key}» изменять нельзя.`);
+            const meta = info.get(key);
+            let value = values[key];
+            if (/INT/i.test(meta.type)) {
+              if (value === "" || value === null) {
+                if (meta.notnull) fail(`Поле «${key}» не может быть пустым.`);
+                value = null;
+              } else if (!Number.isSafeInteger(Number(value))) fail(`Поле «${key}»: нужно целое число.`);
+              else value = Number(value);
+            } else {
+              value = value === null ? null : String(value);
+              if (value === null && meta.notnull) fail(`Поле «${key}» не может быть пустым.`);
+              if (value !== null && ["details", "data"].includes(key)) {
+                try {
+                  JSON.parse(value);
+                } catch {
+                  fail(`Поле «${key}» должно содержать корректный JSON.`);
+                }
+              }
+            }
+            set.push(`${key}=?`);
+            args.push(value);
+          }
+          try {
+            await db.prepare(`UPDATE ${name} SET ${set.join(",")} WHERE rowid=?`).bind(...args, rowid).run();
+          } catch (error) {
+            fail("Не удалось сохранить: " + String(error.message).slice(0, 200));
+          }
+          return reply({ ok: true });
+        }
+        fail("Неизвестное действие.");
+      }
+      if (route === "/admin/sql" && method === "POST") {
+        // SQL-консоль администратора: один запрос за раз. Чтение свободно, изменения только с подтверждением.
+        const raw = typeof body.sql === "string" ? body.sql.trim().replace(/;+\s*$/, "") : "";
+        if (!raw || raw.length > 2000) fail("Введите SQL-запрос (до 2000 символов).");
+        if (/;|--|\/\*/.test(raw)) fail("Допускается один запрос без комментариев и точки с запятой внутри.");
+        if (SECRET_COLUMNS.test(raw)) fail("Хеши паролей, кодов и сессий скрыты и недоступны из консоли.");
+        const kind = raw.match(/^\s*(\w+)/)?.[1]?.toUpperCase();
+        if (kind === "SELECT") {
+          let results;
+          try {
+            ({ results } = await db.prepare(raw).all());
+          } catch (error) {
+            fail("Ошибка SQL: " + String(error.message).slice(0, 200));
+          }
+          const columns = results.length ? Object.keys(results[0]) : [];
+          const rows = results.slice(0, 200).map((r) =>
+            columns.map((c) => {
+              const v = r[c];
+              return typeof v === "string" && v.length > 160 ? v.slice(0, 160) + "…" : v;
+            }),
+          );
+          return reply({ kind: "select", columns, rows, total: results.length });
+        }
+        const ident = "([A-Za-z_][A-Za-z0-9_]*)";
+        const patterns = {
+          INSERT: new RegExp(`^INSERT\\s+(?:OR\\s+\\w+\\s+)?INTO\\s+${ident}\\b`, "i"),
+          UPDATE: new RegExp(`^UPDATE\\s+${ident}\\b`, "i"),
+          DELETE: new RegExp(`^DELETE\\s+FROM\\s+${ident}\\b`, "i"),
+          CREATE: new RegExp(`^CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?${ident}\\b`, "i"),
+          DROP: new RegExp(`^DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?${ident}\\s*$`, "i"),
+        };
+        const match = patterns[kind]?.exec(raw);
+        if (!match)
+          fail("Разрешены запросы SELECT, INSERT, UPDATE, DELETE, CREATE TABLE и DROP TABLE.");
+        const table = match[1].toLowerCase();
+        if (body.confirm !== true) fail("Для изменения базы подтвердите действие.");
+        if (kind === "DROP" && CORE_TABLES.has(table))
+          fail("Таблицы сайта удалять нельзя: сайт перестанет работать. Можно удалить свои таблицы.");
+        if (kind === "CREATE" && CORE_TABLES.has(table)) fail("Это имя занято таблицей сайта.");
+        if (kind === "DELETE" && CORE_TABLES.has(table) && !CLEARABLE_TABLES.has(table) && !/\bWHERE\b/i.test(raw))
+          fail("Удаление всех строк этой таблицы запрещено: добавьте условие WHERE.");
+        let changes = 0;
+        try {
+          changes = (await db.prepare(raw).run()).meta.changes;
+        } catch (error) {
+          fail("Ошибка SQL: " + String(error.message).slice(0, 200));
+        }
+        return reply({ kind: "write", changes });
       }
       if (route === "/admin/products" && method === "GET") {
         const { results } = await db.prepare("SELECT * FROM products ORDER BY id DESC").all();
